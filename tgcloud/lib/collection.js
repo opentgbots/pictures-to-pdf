@@ -11,38 +11,35 @@
 
 import { kv } from 'sdk';
 
-/** What one PDF can hold. See "Limits" in README.md for the reasons. */
+/** How many pictures the bot takes at once, and how large one PDF may be. See "Limits" in README.md for the reasons. */
 export const MOST_PICTURES = 20;
 export const MOST_BYTES = 5 * 1024 * 1024;
 
 const PICTURE = 'picture:';
-const ANSWERED = 'answered:';
-const WORKING = 'working';
+/** Below these names, status.js remembers its answers. */
+export const ANSWERED = 'answered:';
 
 /** Entries that nobody uses disappear by themselves. In seconds. */
 const WEEK = 7 * 24 * 60 * 60;
-const HOUR = 60 * 60;
+export const HOUR = 60 * 60;
 const MINUTE = 60;
 
 /** Message 12 becomes "picture:0000000012". Without the zeros, 12 would come before 9 in alphabetical order. */
 const keyOf = (messageId) => PICTURE + String(messageId).padStart(10, '0');
 
 /**
- * Add a picture.
+ * Add a picture. If there are too many now, the last ones in the order of the chat are left out again.
+ *
+ * The bot saves first and counts afterwards. If many pictures arrive at the same time, the one that is saved last sees all the
+ * others. So in the end the first 20 remain, whichever way they arrived.
  *
  * @param {number} messageId the number of its message
  * @param {{ file: string, size: number }} picture Telegram's name for the file (file_id), and its size in bytes
  */
-export const addPicture = (messageId, picture) => kv.set(keyOf(messageId), picture, { ttl: WEEK });
-
-/**
- * Is this the first picture of a group that arrives? Then the bot answers it, and stays quiet for the others. The storage lets
- * only one message create an entry, so exactly one is the first, even if all arrive at the same time.
- *
- * @param {string | number} group what the pictures have in common
- * @returns {Promise<boolean>}
- */
-export const isFirstOf = (group) => kv.add(`${ANSWERED}${group}`, 1, { ttl: HOUR });
+export async function addPicture(messageId, picture) {
+  await kv.set(keyOf(messageId), picture, { ttl: WEEK });
+  await forget((await namesOf(PICTURE)).slice(MOST_PICTURES));
+}
 
 /** Read all names that begin like this. The storage gives them in pages. */
 async function namesOf(prefix) {
@@ -63,12 +60,15 @@ export const countPictures = async () => (await namesOf(PICTURE)).length;
 export const forget = (names) => Promise.all(names.map((name) => kv.delete(name)));
 
 /**
- * Forget which groups were answered.
+ * Forget the answers that were written.
  *
- * This must happen before the pictures are read. A picture that arrives too late for this PDF is then the first of its group again,
- * so it gets an answer with a button, and nobody overlooks it.
+ * This must happen before the pictures are read. A picture that arrives too late for this PDF then gets a new answer with a button,
+ * below the PDF, and nobody overlooks it.
  */
 export const forgetAnswered = async () => forget(await namesOf(ANSWERED));
+
+/** The groups that have an answer at the moment. */
+export const answeredGroups = async () => (await namesOf(ANSWERED)).map((name) => name.slice(ANSWERED.length));
 
 /** Forget everything that was collected. */
 export const forgetAll = async () => {
@@ -95,19 +95,20 @@ export async function nextPictures() {
 }
 
 /**
- * Do some work, but never twice at the same time. People press a button again if nothing happens at once.
+ * Do some work, but never twice at the same time. People press a button again if nothing happens at once, for example.
  *
  * If the work is cut off, nobody takes the sign away. It then disappears by itself after a minute.
  *
+ * @param {string} name which work it is. Different kinds of work don't wait for each other
  * @param {() => Promise<void>} work
  * @returns {Promise<boolean>} false if the same work is already going on. Then nothing was done
  */
-export async function onlyOnce(work) {
-  if (!(await kv.add(WORKING, 1, { ttl: MINUTE }))) return false;
+export async function onlyOnce(name, work) {
+  if (!(await kv.add(name, 1, { ttl: MINUTE }))) return false;
   try {
     await work();
   } finally {
-    await kv.delete(WORKING);
+    await kv.delete(name);
   }
   return true;
 }

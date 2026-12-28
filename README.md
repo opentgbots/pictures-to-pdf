@@ -25,6 +25,7 @@ a computer: see [the steps](https://github.com/opentgbots/app/blob/main/docs/INS
 | `tgcloud/handlers/message.js` | Runs for every message, and collects the pictures |
 | `tgcloud/handlers/callback_query.js` | Runs when a button is pressed, and sends the PDF |
 | `tgcloud/lib/collection.js` | Remembers which pictures are waiting |
+| `tgcloud/lib/status.js` | Says how many pictures there are, and corrects the number while an album arrives |
 | `tgcloud/lib/pictures.js` | Reads the size, the colours and the direction of a JPEG or PNG file |
 | `tgcloud/lib/pdf.js` | Writes the PDF, without any library |
 | `tgcloud/lib/keyboard.js` | The two buttons |
@@ -33,8 +34,9 @@ a computer: see [the steps](https://github.com/opentgbots/app/blob/main/docs/INS
 
 ## Limits
 
-- **One PDF holds up to 20 pictures and 5 MB.** If you send more, you get several PDFs, one for each press of the button. Cloudflare's
-  free plan allows 50 calls and 10 milliseconds of computing for each message, and every picture takes two calls.
+- **Up to 20 pictures at once.** The bot says how many it has, and leaves out the ones after the 20th. After the PDF, you can send the
+  next 20. Cloudflare's free plan allows 50 calls and 10 milliseconds of computing for each message, and every picture takes two calls.
+- **One PDF holds up to 5 MB.** If your pictures are larger together, you get several PDFs, one for each press of the button.
 - **Files must be JPEG or PNG, without see-through parts.** For all others, such as HEIC files from an iPhone, the bot asks you to send
   the picture as a photo. Telegram then turns it into a JPEG.
 - **Photos lose some quality on their way through Telegram.** If every detail matters, send the picture as a file.

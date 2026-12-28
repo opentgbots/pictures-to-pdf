@@ -7,10 +7,10 @@
 
 // `sdk` is provided by the place where the bot runs. `api` talks to Telegram.
 import { api } from 'sdk';
-import { MOST_BYTES, addPicture, countPictures, isFirstOf } from '../lib/collection.js';
-import { keyboard } from '../lib/keyboard.js';
+import { MOST_BYTES, MOST_PICTURES, addPicture, countPictures } from '../lib/collection.js';
 import { PictureError, readPicture } from '../lib/pictures.js';
-import { COLLECTED, PROBLEMS, greeting, waiting } from '../lib/texts.js';
+import { answerFor, showCount } from '../lib/status.js';
+import { ONLY_PICTURES, PROBLEMS, greeting } from '../lib/texts.js';
 
 /**
  * Find the picture in a message. There are two ways to send one:
@@ -48,14 +48,14 @@ export default async function (message) {
 
   // Telegram sends "/start" when someone presses the Start button. Any other command, such as "/help", gets the same answer.
   if (message.text?.startsWith('/')) {
-    await api.sendMessage({ ...chat, text: greeting(message.from.first_name) });
+    await api.sendMessage({ ...chat, text: greeting(message.from.first_name, MOST_PICTURES) });
     return;
   }
 
   const picture = findPicture(message);
   if (!picture) {
     const pictures = await countPictures();
-    await api.sendMessage({ ...chat, text: waiting(pictures), ...(pictures > 0 && { reply_markup: keyboard }) });
+    await api.sendMessage({ ...chat, ...(pictures > 0 ? answerFor(pictures) : { text: ONLY_PICTURES }) });
     return;
   }
 
@@ -70,8 +70,6 @@ export default async function (message) {
 
   await addPicture(message.message_id, { file: picture.file, size: picture.size });
   // The pictures of an album share a number, and pictures that are sent together without an album share the second in which they
-  // were sent. One answer is enough for all of them. This comes after saving the picture, see forgetAnswered in collection.js.
-  if (await isFirstOf(message.media_group_id ?? message.date)) {
-    await api.sendMessage({ ...chat, text: COLLECTED, reply_markup: keyboard });
-  }
+  // were sent. One answer is enough for all of them.
+  await showCount(chat, message.media_group_id ?? message.date);
 }

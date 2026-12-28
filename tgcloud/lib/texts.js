@@ -4,19 +4,21 @@
 const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`;
 
 /** The first message, after pressing Start. */
-export const greeting = (name) => `Hello, ${name}! Send me pictures, and I'll turn them into one PDF.\n\n`
-  + 'You can send single pictures or whole albums. When you have sent them all, press the button "Make the PDF".';
+export const greeting = (name, most) => `Hello, ${name}! Send me pictures, and I'll turn them into one PDF.\n\n`
+  + 'You can send single pictures or whole albums. When you have sent them all, press the button "Make the PDF".'
+  + `\n\nI can take up to ${most} pictures at once.`;
 
 /** The two buttons. */
 export const BUTTONS = { pdf: 'Make the PDF', clear: 'Start again' };
 
-/** The answer to a picture or an album. */
-export const COLLECTED = 'Got it! Send me more pictures, or press the button.';
+/** The answer to a picture or an album. The bot leaves out pictures beyond the most that it can take, so it says that too. */
+export const status = (pictures, most) => (pictures < most
+  ? `I have ${pictures} of ${most} pictures. Send me more, or press the button.`
+  : `I have ${pictures} of ${most} pictures, and I can't take more at once. Press the button to get your PDF.\n\n`
+    + `Did you send more than ${most}? Then I left out the last ones. Please send them again after the PDF.`);
 
-/** The answer to a message without a picture. */
-export const waiting = (pictures) => (pictures === 0
-  ? 'I can only collect pictures. Please send me one.'
-  : `I have ${count(pictures, 'picture')} from you. Send me more, or press the button.`);
+/** The answer to a message without a picture, if no pictures are waiting. */
+export const ONLY_PICTURES = 'I can only collect pictures. Please send me one.';
 
 /** Short notes that appear for a moment after a button was pressed. Telegram allows 200 letters. */
 export const NOTES = {
@@ -32,10 +34,10 @@ export const CLEARED = 'I have forgotten your pictures. Send me new ones wheneve
 export const caption = ({ pages, left, more }) => [
   `Here is your PDF with ${count(pages, 'page')}.`,
   left > 0 && `I had to leave out ${count(left, 'picture')} that I couldn't read.`,
-  more && 'Not all your pictures fit in: one PDF can hold 20 pictures or 5 MB. Press the button to get the next PDF with the others.',
+  more && 'Not all your pictures fit in: together they are too large for one PDF. Press the button to get the next PDF with the others.',
 ].filter(Boolean).join('\n\n');
 
-/** What to say about a picture that can't be used. The names come from pictures.js and collect.js. */
+/** What to say about a picture that can't be used. The names come from pictures.js and handlers/message.js. */
 export const PROBLEMS = {
   large: 'This picture is too large for me: I can take files of up to 5 MB. Please send it as a photo instead of a file. Telegram then makes it smaller.',
   kind: 'I can\'t use this file. If it is a picture, please send it as a photo instead of a file. Then it works.',

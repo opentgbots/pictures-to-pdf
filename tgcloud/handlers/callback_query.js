@@ -6,10 +6,11 @@
 
 // `sdk` is provided by the place where the bot runs. `api` talks to Telegram, `InputFile` holds a file that we want to send.
 import { api, InputFile } from 'sdk';
-import { forget, forgetAll, forgetAnswered, nextPictures, onlyOnce } from '../lib/collection.js';
+import { answeredGroups, forget, forgetAll, forgetAnswered, nextPictures, onlyOnce } from '../lib/collection.js';
 import { keyboard } from '../lib/keyboard.js';
 import { makePdf } from '../lib/pdf.js';
 import { PictureError, readPicture } from '../lib/pictures.js';
+import { showCount } from '../lib/status.js';
 import { CLEARED, NOTES, PROBLEMS, caption } from '../lib/texts.js';
 
 /** Read a picture, or return null if it can't be used. */
@@ -51,6 +52,8 @@ async function sendPdf(chat, note) {
   // Only now, when the PDF has arrived. If something fails before, the owner can press the button again. We forget exactly the
   // pictures that were in it: others may have arrived in the meantime.
   await forget(pictures.map(({ name }) => name));
+  // Pictures that arrived in the meantime were counted together with the ones that are now gone. So their answers are corrected.
+  for (const group of await answeredGroups()) await showCount(chat, group);
 }
 
 /**
@@ -71,5 +74,5 @@ export default async function (press) {
       await api.sendMessage({ ...chat, text: CLEARED });
     }
     : () => sendPdf(chat, note);
-  if (!(await onlyOnce(work))) await note(NOTES.busy);
+  if (!(await onlyOnce('working', work))) await note(NOTES.busy);
 }

@@ -5,8 +5,8 @@ import { registerHooks } from 'node:module';
 import { beforeEach, test } from 'node:test';
 import { makePdf } from '../tgcloud/lib/pdf.js';
 import { readPicture } from '../tgcloud/lib/pictures.js';
-import { BUTTONS, CLEARED, COLLECTED, NOTES, PROBLEMS, waiting } from '../tgcloud/lib/texts.js';
-import { calls, failing, files, reset, stored } from './fake-sdk.mjs';
+import { BUTTONS, CLEARED, NOTES, ONLY_PICTURES, PROBLEMS, status } from '../tgcloud/lib/texts.js';
+import { calls, chat, failing, files, meanwhile, reset, stored } from './fake-sdk.mjs';
 import { exif, insideOf, jpeg, png, turned } from './make-pictures.mjs';
 import { readPdf } from './read-pdf.mjs';
 
@@ -64,6 +64,12 @@ function pdfIn(all) {
   return { pages, widths: pages.map(({ image }) => Number(image.fields.match(/\/Width (\d+)/)[1])), caption: parameters.caption, keyboard: parameters.reply_markup };
 }
 const notes = (all) => all.filter(({ method }) => method === 'answerCallbackQuery').map(({ parameters }) => parameters.text);
+/** What the bot says about so many pictures. */
+const has = (pictures) => status(pictures, MOST_PICTURES);
+/** The newest text of the bot in the chat, as the owner sees it, after all corrections. */
+const newest = () => [...chat.values()].at(-1);
+/** How many answers of the bot are in the chat? */
+const answers = () => chat.size;
 const texts = (all) => all.filter(({ method }) => method === 'sendMessage').map(({ parameters }) => parameters.text);
 const upTo = (most, from = 1) => Array.from({ length: most - from + 1 }, (_, i) => from + i);
 
@@ -73,12 +79,12 @@ test('greets the owner, and answers other commands in the same way', async () =>
   for (const text of ['/start', '/start abc', '/help']) {
     const [{ method, parameters }, ...more] = await during(() => write({ text }));
     assert.deepEqual([method, parameters.chat_id, more.length], ['sendMessage', 1, 0]);
-    assert.match(parameters.text, /^Hello, Ann!.*pictures/);
+    assert.match(parameters.text, /^Hello, Ann!.*pictures[^]*up to 20 pictures/);
   }
 });
 
 test('one photo becomes a PDF with one page, and the bot forgets it', async () => {
-  assert.deepEqual(await during(() => write(photo(100))), [{ method: 'sendMessage', parameters: { chat_id: 1, text: COLLECTED, reply_markup: KEYBOARD } }]);
+  assert.deepEqual(await during(() => write(photo(100))), [{ method: 'sendMessage', parameters: { chat_id: 1, text: has(1), reply_markup: KEYBOARD } }]);
   const all = await press('pdf');
   const { widths, pages, caption, keyboard } = pdfIn(all);
   assert.deepEqual([widths, caption, keyboard], [[100], 'Here is your PDF with 1 page.', undefined]);
@@ -89,48 +95,88 @@ test('one photo becomes a PDF with one page, and the bot forgets it', async () =
   assert.deepEqual(await press('pdf'), [{ method: 'answerCallbackQuery', parameters: { callback_query_id: 'press', text: NOTES.empty } }]);
 });
 
-test('an album that arrives all at once, in any order, loses nothing and gets one answer', async () => {
-  for (let round = 0; round < 30; round += 1) {
+test('an album that arrives all at once, in any order, loses nothing and gets one answer with the right number', async () => {
+  for (let round = 0; round < 40; round += 1) {
     reset();
     const album = upTo(10).map((i) => ({ message_id: 95 + i, media_group_id: '777', ...photo(100 + i) })); // the numbers go past 100
     const mixed = album.map((message) => [Math.random(), message]).sort(([a], [b]) => a - b).map(([, message]) => message);
-    const answers = await during(() => Promise.all(mixed.map(write)));
-    assert.deepEqual(texts(answers), [COLLECTED]);
+    // Half of the rounds spread the album over some time, so that the answer has to be corrected again and again.
+    const spread = round % 2 ? 30 : 0;
+    const all = await during(() => Promise.all(mixed.map(async (message) => {
+      await new Promise((done) => { setTimeout(done, Math.random() * spread); });
+      await write(message);
+    })));
+    assert.deepEqual([answers(), newest().text, newest().reply_markup], [1, has(10), KEYBOARD]);
+    assert.ok(all.length <= 10, 'never more calls than pictures');
     assert.deepEqual(pdfIn(await press('pdf')).widths, upTo(110, 101));
     assert.equal(stored.size, 0);
   }
 });
 
 test('pictures sent in the same second without an album get one answer too, and later ones their own', async () => {
-  const together = await during(() => Promise.all([1, 2, 3].map((i) => write({ date: 5000, ...photo(100 + i) }))));
-  assert.deepEqual(texts(together), [COLLECTED]);
-  assert.deepEqual(texts(await during(() => write(photo(104)))), [COLLECTED]);
+  await Promise.all([1, 2, 3].map((i) => write({ date: 5000, ...photo(100 + i) })));
+  assert.deepEqual([answers(), newest().text], [1, has(3)]);
+  await write(photo(104));
+  assert.deepEqual([...chat.values()].map(({ text }) => text), [has(3), has(4)]);
   assert.deepEqual(pdfIn(await press('pdf')).widths, upTo(104, 101));
 });
 
-test('a picture that arrives while the PDF is being made is not lost, and gets an answer', async () => {
+test('a picture that arrives while the PDF is being made is not lost, and its answer has the right number', async () => {
   const album = (i) => ({ media_group_id: '777', ...photo(100 + i) });
+  const seen = new Set();
   await write(album(1));
-  for (let round = 2; round < 40; round += 1) {
+  for (let round = 2; round < 80; round += 1) {
+    chat.clear();
     // The next picture of the same album arrives at some moment during the work.
     const all = await during(() => Promise.all([
       onPress({ id: 'press', data: 'pdf', message: { chat: { id: 1 } } }),
-      new Promise((done) => { setTimeout(done, Math.random() * 12); }).then(() => write(album(round))),
+      new Promise((done) => { setTimeout(done, Math.random() * 25); }).then(() => write(album(round))),
     ]));
-    const { widths } = pdfIn(all);
-    const isIn = widths.includes(100 + round);
+    const isIn = pdfIn(all).widths.includes(100 + round);
+    seen.add(isIn);
+    // If it is in the PDF, there may be an answer all the same, but it must not promise a picture that is gone.
+    if (isIn) assert.ok([undefined, NOTES.empty].includes(newest()?.text), newest()?.text);
+    else assert.deepEqual([newest().text, newest().reply_markup], [has(1), KEYBOARD]);
+    assert.deepEqual([...stored.keys()].filter((name) => !/^(picture|answered):/.test(name)), []);
     if (isIn) await write(album(round + 100)); // so that the next round has something to work on
-    else assert.deepEqual(texts(all), [COLLECTED], 'the late picture has an answer with a button');
-    assert.equal([...stored.keys()].filter((name) => name.startsWith('picture:')).length, 1);
   }
+  assert.equal(seen.size, 2, 'both cases happened');
+});
+
+test('a picture that arrives while the PDF is being sent is counted without the ones in the PDF', async () => {
+  for (const width of [101, 102]) await write(photo(width));
+  // The PDF is on its way, so the first two pictures aren't forgotten yet. The answer to the third counts all three at first.
+  let first;
+  meanwhile.set('sendDocument', async () => { await write(photo(103)); first = newest().text; });
+  assert.deepEqual(pdfIn(await press('pdf')).widths, [101, 102]);
+  assert.deepEqual([first, newest().text, newest().reply_markup], [has(3), has(1), KEYBOARD]);
+  meanwhile.clear();
+  assert.deepEqual(pdfIn(await press('pdf')).widths, [103]);
+});
+
+test('if the answer can\'t be corrected, the bot goes on', async () => {
+  const album = (i) => write({ media_group_id: '777', ...photo(100 + i) });
+  await album(1);
+  // Too many calls: the number is wrong for a moment, and the next picture corrects it.
+  failing.set('editMessageText', Object.assign(new Error('Too Many Requests'), { code: 429 }));
+  await album(2);
+  assert.deepEqual([answers(), newest().text], [1, has(1)]);
+  failing.clear();
+  await album(3);
+  assert.deepEqual([answers(), newest().text], [1, has(3)]);
+  // The owner has deleted the answer: they get a new one.
+  failing.set('editMessageText', Object.assign(new Error('message to edit not found'), { code: 400 }));
+  await album(4);
+  assert.deepEqual([answers(), newest().text], [2, has(4)]);
+  assert.deepEqual(pdfIn(await press('pdf')).widths, upTo(104, 101));
 });
 
 test('says how many pictures are waiting when somebody writes something else', async () => {
-  assert.deepEqual(await during(() => write({ text: 'hello' })), [{ method: 'sendMessage', parameters: { chat_id: 1, text: waiting(0) } }]);
+  assert.deepEqual(await during(() => write({ text: 'hello' })), [{ method: 'sendMessage', parameters: { chat_id: 1, text: ONLY_PICTURES } }]);
   await write(photo(100));
-  assert.deepEqual(await during(() => write({ sticker: {} })), [{ method: 'sendMessage', parameters: { chat_id: 1, text: waiting(1), reply_markup: KEYBOARD } }]);
-  assert.match(waiting(1), /1 picture from/);
-  assert.match(waiting(2), /2 pictures from/);
+  assert.deepEqual(await during(() => write({ sticker: {} })), [{ method: 'sendMessage', parameters: { chat_id: 1, text: has(1), reply_markup: KEYBOARD } }]);
+  assert.match(has(1), /^I have 1 of 20 pictures\. Send me more/);
+  assert.match(has(20), /^I have 20 of 20 pictures, and I can't take more/);
 });
 
 test('"Start again" forgets everything', async () => {
@@ -147,24 +193,33 @@ test('forgets pictures after a week, even if the button is never pressed', async
 
 // --- Limits and unsuitable pictures ----------------------------------------------------------------------------------------------
 
-test('more than 20 pictures become several PDFs, and none is lost', async () => {
-  for (let i = 1; i <= 2 * MOST_PICTURES + 1; i += 1) await write(photo(100 + i));
-  const first = await press('pdf');
-  // Telegram's side of the limit: Cloudflare allows 50 calls for each message, and every picture takes two of them.
-  assert.ok(first.length + MOST_PICTURES <= 50);
-  assert.deepEqual([pdfIn(first).widths, pdfIn(first).keyboard], [upTo(120, 101), KEYBOARD]);
-  assert.match(pdfIn(first).caption, /with 20 pages\.\n\nNot all your pictures fit/);
-  const second = pdfIn(await press('pdf'));
-  assert.deepEqual([second.widths, second.keyboard], [upTo(140, 121), KEYBOARD]);
-  const third = pdfIn(await press('pdf'));
-  assert.deepEqual([third.widths, third.keyboard, third.caption], [[141], undefined, 'Here is your PDF with 1 page.']);
+test('takes the first 20 pictures, however many arrive at once, and says that the others are left out', async () => {
+  // Three albums, 27 pictures, all at the same time and in any order.
+  for (let round = 0; round < 15; round += 1) {
+    reset();
+    const albums = upTo(27).map((i) => ({ message_id: 90 + i, media_group_id: `album${Math.ceil(i / 10)}`, ...photo(100 + i) }));
+    await Promise.all(albums.sort(() => Math.random() - 0.5).map(write));
+    assert.equal(answers(), 3);
+    assert.equal(newest().text, has(20));
+    const all = await press('pdf');
+    // Cloudflare allows 50 calls for each message, and every picture takes two of them.
+    assert.ok(all.length + MOST_PICTURES <= 50);
+    const { widths, keyboard, caption } = pdfIn(all);
+    assert.deepEqual([widths, keyboard, caption], [upTo(120, 101), undefined, 'Here is your PDF with 20 pages.']);
+    assert.equal(stored.size, 0);
+  }
+  await write(photo(200)); // after the PDF, there is room again
+  assert.equal(newest().text, has(1));
 });
 
 test('one PDF holds up to 5 MB', async () => {
   const size = Math.floor(MOST_BYTES / 2);
   for (const width of [101, 102, 103]) await write(photo(width, { size }));
-  assert.deepEqual(pdfIn(await press('pdf')).widths, [101, 102]);
-  assert.deepEqual(pdfIn(await press('pdf')).widths, [103]);
+  const first = pdfIn(await press('pdf'));
+  assert.deepEqual([first.widths, first.keyboard], [[101, 102], KEYBOARD]);
+  assert.match(first.caption, /with 2 pages\.\n\nNot all your pictures fit/);
+  const second = pdfIn(await press('pdf'));
+  assert.deepEqual([second.widths, second.keyboard, second.caption], [[103], undefined, 'Here is your PDF with 1 page.']);
   // If Telegram doesn't tell the size of a picture, it gets a PDF of its own.
   await write(photo(104));
   const unknown = photo(105);
@@ -194,13 +249,13 @@ test('says at once, and in plain words, why a file can\'t be used', async () => 
 test('a file that is too large isn\'t even fetched', async () => {
   const all = await during(() => write(file(jpeg(), MOST_BYTES + 1)));
   assert.deepEqual([all.length, texts(all)], [1, [PROBLEMS.large]]);
-  assert.deepEqual(texts(await during(() => write(file(jpeg({ size: MOST_BYTES }))))), [COLLECTED]);
+  assert.deepEqual(texts(await during(() => write(file(jpeg({ size: MOST_BYTES }))))), [has(1)]);
 });
 
 test('an unsuitable file in an album doesn\'t disturb the others', async () => {
   const album = [file(jpeg({ width: 101 })), file(png({ type: 6 })), file(jpeg({ width: 103 }))];
-  const all = await during(() => Promise.all(album.map((message) => write({ media_group_id: '8', ...message }))));
-  assert.deepEqual(texts(all).sort(), [COLLECTED, PROBLEMS.seeThrough].sort());
+  await Promise.all(album.map((message) => write({ media_group_id: '8', ...message })));
+  assert.deepEqual([...chat.values()].map(({ text }) => text).sort(), [has(2), PROBLEMS.seeThrough].sort());
   assert.deepEqual(pdfIn(await press('pdf')).widths, [101, 103]);
 });
 

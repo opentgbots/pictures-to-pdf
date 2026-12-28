@@ -1,0 +1,15 @@
+{
+  "contract": 2,
+  "id": "pictures-to-pdf",
+  "name": "Pictures to PDF",
+  "description": "Collects the pictures that you send and turns them into one PDF.",
+  "version": "1.0.0",
+  "access": ["owner"],
+  "setup": [],
+  "websites": [],
+  "stores": [
+    "Which pictures you have sent and how large they are, until your PDF is made or for 7 days. The pictures themselves stay in your Telegram chat."
+  ],
+  "schedules": {},
+  "reads_all_messages": false
+}

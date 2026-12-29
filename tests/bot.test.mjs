@@ -129,7 +129,7 @@ test('a picture that arrives while the PDF is being made is not lost, and its an
     chat.clear();
     // The next picture of the same album arrives at some moment during the work.
     const all = await during(() => Promise.all([
-      onPress({ id: 'press', data: 'pdf', message: { chat: { id: 1 } } }),
+      onPress({ id: 'press', from: { id: 1 }, data: 'pdf', message: { chat: { id: 1 } } }),
       new Promise((done) => { setTimeout(done, Math.random() * 25); }).then(() => write(album(round))),
     ]));
     const isIn = pdfIn(all).widths.includes(100 + round);
@@ -287,7 +287,7 @@ test('if the PDF can\'t be sent or a picture can\'t be fetched, nothing is forgo
 
 test('pressing the button twice makes one PDF', async () => {
   await write(photo(100));
-  const all = await during(() => Promise.all([1, 2, 3].map((id) => onPress({ id, data: 'pdf', message: { chat: { id: 1 } } }))));
+  const all = await during(() => Promise.all([1, 2, 3].map((id) => onPress({ id, from: { id: 1 }, data: 'pdf', message: { chat: { id: 1 } } }))));
   assert.deepEqual(pdfIn(all).widths, [100]);
   assert.deepEqual(notes(all).sort(), [NOTES.busy, NOTES.busy, NOTES.working].sort());
 });

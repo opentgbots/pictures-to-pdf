@@ -8,9 +8,9 @@
 // `sdk` is provided by the place where the bot runs. `api` talks to Telegram.
 import { api } from 'sdk';
 import { MOST_BYTES, MOST_PICTURES, addPicture, countPictures } from '../lib/collection.js';
+import { textsFor } from '../lib/language.js';
 import { PictureError, readPicture } from '../lib/pictures.js';
 import { answerFor, showCount } from '../lib/status.js';
-import { ONLY_PICTURES, PROBLEMS, greeting } from '../lib/texts.js';
 
 /**
  * Find the picture in a message. There are two ways to send one:
@@ -45,17 +45,18 @@ async function problemOf({ file, size }) {
  */
 export default async function (message) {
   const chat = { chat_id: message.chat.id };
+  const texts = textsFor(message.from); // in the language of the person's Telegram app
 
   // Telegram sends "/start" when someone presses the Start button. Any other command, such as "/help", gets the same answer.
   if (message.text?.startsWith('/')) {
-    await api.sendMessage({ ...chat, text: greeting(message.from.first_name, MOST_PICTURES) });
+    await api.sendMessage({ ...chat, text: texts.greeting(message.from.first_name, MOST_PICTURES) });
     return;
   }
 
   const picture = findPicture(message);
   if (!picture) {
     const pictures = await countPictures();
-    await api.sendMessage({ ...chat, ...(pictures > 0 ? answerFor(pictures) : { text: ONLY_PICTURES }) });
+    await api.sendMessage({ ...chat, ...(pictures > 0 ? answerFor(pictures, texts) : { text: texts.ONLY_PICTURES }) });
     return;
   }
 
@@ -64,12 +65,12 @@ export default async function (message) {
   if (problem) {
     // The answer refers to the message, so that one can see which picture of an album is meant.
     const reply = { message_id: message.message_id, allow_sending_without_reply: true };
-    await api.sendMessage({ ...chat, text: PROBLEMS[problem], reply_parameters: reply });
+    await api.sendMessage({ ...chat, text: texts.PROBLEMS[problem], reply_parameters: reply });
     return;
   }
 
   await addPicture(message.message_id, { file: picture.file, size: picture.size });
   // The pictures of an album share a number, and pictures that are sent together without an album share the second in which they
   // were sent. One answer is enough for all of them.
-  await showCount(chat, message.media_group_id ?? message.date);
+  await showCount(chat, message.media_group_id ?? message.date, texts);
 }

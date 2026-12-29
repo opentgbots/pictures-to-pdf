@@ -3,7 +3,7 @@
   "id": "pictures-to-pdf",
   "name": "Pictures to PDF",
   "description": "Collects the pictures that you send and turns them into one PDF.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "access": ["owner"],
   "setup": [],
   "websites": [],

@@ -9,6 +9,7 @@ picture gets a page of its own, in the order in which you sent them and the righ
 - **It doesn't store your pictures.** They stay in your Telegram chat. Until the PDF is made, or for 7 days, the bot remembers which
   ones you sent and how large they are. After that, it keeps only what every [OpenTgBots](https://github.com/opentgbots) bot needs:
   the Telegram number of its owner, and for two days the numbers of the messages it has handled, but not their content.
+- **English and Italian.** The bot answers in Italian if your Telegram app is set to Italian, and otherwise in English.
 - **It asks nobody else.** The PDF is made inside the bot. No other website sees your pictures.
 - **Nothing gets worse.** The pictures go into the PDF exactly as Telegram delivers them, without being compressed again.
 
@@ -30,6 +31,8 @@ a computer: see [the steps](https://github.com/opentgbots/app/blob/main/docs/INS
 | `tgcloud/lib/pdf.js` | Writes the PDF, without any library |
 | `tgcloud/lib/keyboard.js` | The two buttons |
 | `tgcloud/lib/texts.js` | Everything the bot says |
+| `tgcloud/lib/texts-it.js` | The same in Italian |
+| `tgcloud/lib/language.js` | Picks the language of the person's Telegram app. Here you add another one |
 | `tests/` | Tests that run without Telegram. `read-pdf.mjs` reads the PDF files back |
 
 ## Limits
